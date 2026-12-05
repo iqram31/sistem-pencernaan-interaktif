@@ -31,4 +31,6 @@ src/
   three/                  scene Three.js prosedural (anatomi, animasi, label)
 ```
 
+**Demo online:** https://iqram31.github.io/sistem-pencernaan-interaktif/
+
 Model 3D bersifat skematik untuk pembelajaran. Materi disusun dari buku teks standar (Guyton & Hall, Ganong, Moore, Junqueira, Robbins); verifikasi dengan rujukan terkini untuk keputusan klinis.
