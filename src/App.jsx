@@ -1,11 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import Stage from './components/Stage.jsx';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Digestive2D from './two/Digestive2D.jsx';
 import StepPanel from './components/StepPanel.jsx';
 import OrganDetail from './components/OrganDetail.jsx';
 import Summary from './components/Summary.jsx';
 import { ORGANS, ORGAN_ORDER } from './data/organs.js';
 import { STEPS } from './data/steps.js';
-import { steps as MOTION } from './three/motion.js';
+// Durasi loop animasi (ms) dari ilustrasi 2D; tidak mengimpor modul 3D agar Three.js tetap terpisah.
+import { STEPS as LOOPS_2D } from './two/geometry2d.js';
+
+// Mode 3D disembunyikan sementara. Ubah ke true untuk memunculkan pilihan 2D/3D lagi.
+const SHOW_3D = false;
+// Modul 3D (Three.js) dimuat terpisah hanya bila mode 3D dipakai.
+const Stage3D = lazy(() => import('./components/Stage.jsx'));
+
+const REDUCED_MOTION = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function systemTheme() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || systemTheme());
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('tema', theme); } catch { /* penyimpanan tidak tersedia */ }
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
+}
+
+function ThemeToggle({ theme, onToggle }) {
+  const dark = theme === 'dark';
+  return (
+    <button type="button" className="theme-toggle" onClick={onToggle}
+      aria-label={dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'} title={dark ? 'Mode terang' : 'Mode gelap'}>
+      {dark ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" /></svg>
+      ) : (
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+      )}
+      <span>{dark ? 'Terang' : 'Gelap'}</span>
+    </button>
+  );
+}
 
 const SPEEDS = [0.5, 1, 1.5, 2];
 const LOOPS_PER_STEP = 2; // putar otomatis: pindah tahap setelah animasi berulang 2 kali
@@ -22,6 +58,9 @@ export default function App() {
   const [labels, setLabels] = useState(true);
   const [xray, setXray] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
+  const [view, setView] = useState('2d'); // '2d' | '3d'
+  const [theme, toggleTheme] = useTheme();
+  const activeView = SHOW_3D ? view : '2d';
   const panelRef = useRef(null);
 
   const sceneStep = mode === 'simulasi' ? step : null;
@@ -46,7 +85,7 @@ export default function App() {
   useEffect(() => {
     if (mode !== 'simulasi' || !auto || !playing) return undefined;
     if (step >= STEPS.length - 1) return undefined;
-    const ms = (MOTION[step].duration * LOOPS_PER_STEP * 1000) / speed;
+    const ms = (LOOPS_2D[step].duration * LOOPS_PER_STEP) / speed;
     const t = setTimeout(() => setStep((s) => s + 1), ms);
     return () => clearTimeout(t);
   }, [mode, auto, playing, step, speed]);
@@ -78,27 +117,52 @@ export default function App() {
     : hovered
     ? `Klik untuk fokus dan membaca penjelasan: ${ORGANS[hovered]?.nama ?? ''}`
     : mode === 'simulasi'
-      ? 'Seret untuk memutar, gulir untuk memperbesar. Panah kiri/kanan berpindah tahap, spasi menjeda.'
-      : 'Seret untuk memutar, gulir untuk memperbesar, klik organ untuk membaca penjelasannya.';
+      ? (activeView === '3d' ? 'Seret untuk memutar' : 'Seret untuk menggeser') + ', gulir untuk memperbesar. Panah kiri/kanan berpindah tahap, spasi menjeda.'
+      : (activeView === '3d' ? 'Seret untuk memutar' : 'Seret untuk menggeser') + ', gulir untuk memperbesar, klik organ untuk membaca penjelasannya.';
 
   return (
     <div className="app">
-      <section className="stage" aria-label="Model 3D sistem pencernaan">
-        <Stage
-          step={sceneStep}
-          playing={playing}
-          speed={speed}
-          selected={selected}
-          labels={labels}
-          xray={xray}
-          resetSignal={resetSignal}
-          onSelect={openOrgan}
-          onHover={setHovered}
-        />
+      <section className={`stage${mode === 'simulasi' ? ' is-sim' : ''}`} aria-label={activeView === '3d' ? 'Model 3D sistem pencernaan' : 'Ilustrasi 2D sistem pencernaan'}>
+        {activeView === '3d' ? (
+          <Suspense fallback={<p className="load">Menyiapkan model 3D…</p>}>
+            <Stage3D
+              step={sceneStep}
+              playing={playing}
+              speed={speed}
+              selected={selected}
+              labels={labels}
+              xray={xray}
+              resetSignal={resetSignal}
+              onSelect={openOrgan}
+              onHover={setHovered}
+            />
+          </Suspense>
+        ) : (
+          <Digestive2D
+            step={sceneStep}
+            playing={playing}
+            speed={speed}
+            selected={selected}
+            labels={labels}
+            xray={xray}
+            resetSignal={resetSignal}
+            reducedMotion={REDUCED_MOTION}
+            onSelect={openOrgan}
+            onHover={setHovered}
+          />
+        )}
 
-        <div className="modebar" role="group" aria-label="Mode">
-          <button type="button" aria-pressed={mode === 'jelajah'} onClick={() => { setMode('jelajah'); }}>Jelajahi</button>
-          <button type="button" aria-pressed={mode === 'simulasi'} onClick={() => goStep(step)}>Simulasi</button>
+        <div className="topbar">
+          <div className="modebar" role="group" aria-label="Mode">
+            <button type="button" aria-pressed={mode === 'jelajah'} onClick={() => { setMode('jelajah'); }}>Jelajahi</button>
+            <button type="button" aria-pressed={mode === 'simulasi'} onClick={() => goStep(step)}>Simulasi</button>
+          </div>
+          {SHOW_3D && (
+            <div className="modebar" role="group" aria-label="Tampilan model">
+              <button type="button" aria-pressed={view === '2d'} onClick={() => setView('2d')}>2D</button>
+              <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')}>3D</button>
+            </div>
+          )}
         </div>
 
         <p className="hint">{hint}</p>
@@ -151,8 +215,11 @@ export default function App() {
 
       <aside className="panel" ref={panelRef}>
         <header className="intro">
-          <h1>Sistem pencernaan</h1>
-          <p>Ikuti perjalanan makanan dari mulut sampai anus. Putar model, klik organ untuk membaca anatomi, histologi, fisiologi dan korelasi klinisnya, atau jalankan simulasi tahap demi tahap.</p>
+          <div className="intro-top">
+            <h1>Sistem pencernaan</h1>
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          </div>
+          <p>Ikuti perjalanan makanan dari mulut sampai anus. Klik organ pada ilustrasi untuk membaca anatomi, histologi, fisiologi dan korelasi klinisnya, atau jalankan simulasi tahap demi tahap.</p>
         </header>
 
         <div className="tabs" role="tablist" aria-label="Isi panel">
@@ -170,7 +237,7 @@ export default function App() {
             <StepPanel index={step} onOrgan={openOrgan} />
           ) : (
             <div className="start">
-              <p>Simulasi membagi proses pencernaan menjadi {STEPS.length} tahap. Setiap tahap menampilkan animasi di model 3D, penjelasan proses, pencernaan kimia, regulasi dan poin kunci.</p>
+              <p>Simulasi membagi proses pencernaan menjadi {STEPS.length} tahap. Setiap tahap menampilkan animasi pada ilustrasi, penjelasan proses, pencernaan kimia, regulasi dan poin kunci.</p>
               <ol className="step-index">
                 {STEPS.map((s, i) => (
                   <li key={i}>
@@ -216,7 +283,7 @@ export default function App() {
         </section>
 
         <footer>
-          Model 3D bersifat skematik untuk pembelajaran: posisi dan hubungan antarorgan dipertahankan, tetapi ukuran dan bentuk disederhanakan. Nilai fisiologis adalah kisaran umum pada orang dewasa sehat dan dapat berbeda antarsumber. Gunakan buku teks rujukan dan penilaian klinis untuk keputusan medis.
+          Ilustrasi bersifat skematik untuk pembelajaran: posisi dan hubungan antarorgan dipertahankan, tetapi ukuran dan bentuk disederhanakan. Nilai fisiologis adalah kisaran umum pada orang dewasa sehat dan dapat berbeda antarsumber. Gunakan buku teks rujukan dan penilaian klinis untuk keputusan medis.
         </footer>
       </aside>
     </div>

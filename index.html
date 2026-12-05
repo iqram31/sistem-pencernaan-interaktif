@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Model 3D interaktif sistem pencernaan manusia untuk mahasiswa kedokteran: simulasi tahap demi tahap, anatomi, histologi, fisiologi dan korelasi klinis setiap organ.">
+  <script>
+    // Pasang tema tersimpan sebelum render agar tidak berkedip.
+    try { var t = localStorage.getItem('tema'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>Sistem Pencernaan 3D Interaktif</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
