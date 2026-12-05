@@ -79,7 +79,23 @@ export function createDigestiveScene(container, options = {}) {
   const pickables = Object.values(anatomy.organs).map(({ group }) => group);
   const down = new Map();
 
+  // Framing fokus organ: kamera mendekat ke bounding box organ terpilih, arah pandang
+  // mengikuti sudut kamera saat ini (sedikit ditarik ke depan) agar transisi terasa alami.
+  const box = new T.Box3();
+  const sphere = new T.Sphere();
+  function frameOrgan(id) {
+    box.setFromObject(anatomy.organs[id].group);
+    box.getBoundingSphere(sphere);
+    const dir = camera.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize().lerp(new T.Vector3(0, .12, 1).normalize(), .35).normalize();
+    const fovFit = Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect);
+    const distance = Math.max(controls.minDistance + .2, sphere.radius * 1.25 / fovFit);
+    return { target: sphere.center.clone(), position: dir.multiplyScalar(distance).add(sphere.center) };
+  }
+
   function frame() {
+    if (selected) return frameOrgan(selected);
     const spec = steps[step] ?? overview;
     const target = vec(spec.target);
     // Tahap diberi ruang ekstra agar organ fokus tidak tertutup panel kontrol di bawah kanvas.
@@ -128,7 +144,9 @@ export function createDigestiveScene(container, options = {}) {
         const inFocus = !focus || focus.includes(id);
         const showLumen = interiorSteps[step]?.includes(id) &&
           (id !== 'mulut' || shade === '#883B56' || shade === '#D9707F');
-        const opacity = inFocus ? (xray ? .37 : showLumen ? .63 : 1) : (xray ? .16 : .25);
+        let opacity = inFocus ? (xray ? .37 : showLumen ? .63 : 1) : (xray ? .16 : .25);
+        // Mode fokus organ: organ terpilih utuh, organ lain menjadi bayangan tipis.
+        if (selected) opacity = isSelected ? (xray ? .45 : showLumen ? .7 : 1) : (hovered === id ? .22 : .07);
         const transparent = opacity < 1;
         if (material.transparent !== transparent) {
           material.transparent = transparent;
@@ -138,8 +156,7 @@ export function createDigestiveScene(container, options = {}) {
         material.opacity = opacity;
         material.color.set(shade);
         material.emissive.copy(material.color);
-        material.emissiveIntensity = isSelected ? .88 : hovered === id ? .35 : focus && inFocus ? .15 : 0;
-        if (selected && !isSelected) material.color.multiplyScalar(.72);
+        material.emissiveIntensity = isSelected ? .12 : hovered === id ? .35 : focus && inFocus && !selected ? .15 : 0;
       }
     }
   }
@@ -147,7 +164,8 @@ export function createDigestiveScene(container, options = {}) {
   function projectLabels() {
     const focus = steps[step]?.ids;
     for (const [id, label] of labels) {
-      if (!showLabels || (focus && !focus.includes(id))) {
+      const hiddenByFocus = selected ? id !== selected && id !== hovered : focus && !focus.includes(id);
+      if (!showLabels || hiddenByFocus) {
         label.hidden = true;
         continue;
       }
@@ -268,8 +286,11 @@ export function createDigestiveScene(container, options = {}) {
     },
     setSelected(id) {
       if (disposed) return;
-      selected = ORGAN_IDS.includes(id) ? id : null;
+      const next = ORGAN_IDS.includes(id) ? id : null;
+      if (next === selected) return;
+      selected = next;
       appearance();
+      fly(); // zoom ke organ, atau kembali ke framing tahap/overview saat fokus dilepas
     },
     setLabels(value) { showLabels = Boolean(value); },
     setXray(value) {

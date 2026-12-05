@@ -30,6 +30,7 @@ export default function App() {
 
   const goStep = useCallback((i) => {
     setMode('simulasi');
+    setSelected(null); // lepas fokus organ agar kamera kembali ke framing tahap
     setStep(Math.max(0, Math.min(STEPS.length - 1, i)));
     setTab('tahap');
     setPlaying(true);
@@ -62,8 +63,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [mode, step, goStep]);
 
-  const hint = hovered
-    ? `Klik untuk membaca penjelasan: ${ORGANS[hovered]?.nama ?? ''}`
+  // Esc melepas fokus organ.
+  useEffect(() => {
+    if (!selected) return undefined;
+    const onEsc = (e) => { if (e.key === 'Escape') setSelected(null); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [selected]);
+
+  const hint = selected
+    ? hovered && hovered !== selected
+      ? `Klik untuk pindah fokus ke ${ORGANS[hovered]?.nama ?? ''}`
+      : 'Organ lain dibuat transparan. Klik area kosong atau tekan Esc untuk kembali ke tampilan penuh.'
+    : hovered
+    ? `Klik untuk fokus dan membaca penjelasan: ${ORGANS[hovered]?.nama ?? ''}`
     : mode === 'simulasi'
       ? 'Seret untuk memutar, gulir untuk memperbesar. Panah kiri/kanan berpindah tahap, spasi menjeda.'
       : 'Seret untuk memutar, gulir untuk memperbesar, klik organ untuk membaca penjelasannya.';
@@ -89,6 +102,14 @@ export default function App() {
         </div>
 
         <p className="hint">{hint}</p>
+
+        {selected && (
+          <div className="focusbar" role="status">
+            <i className="swatch" style={{ background: ORGANS[selected].warna }} aria-hidden="true" />
+            <span>Fokus: <b>{ORGANS[selected].nama}</b></span>
+            <button type="button" onClick={() => setSelected(null)}>Tampilkan semua organ</button>
+          </div>
+        )}
 
         {mode === 'simulasi' && (
           <div className="player" role="group" aria-label="Kontrol simulasi">
